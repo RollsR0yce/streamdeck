@@ -1,0 +1,12 @@
+comtypes==1.4.16
+customtkinter==5.2.2
+darkdetect==0.8.0
+packaging==26.3
+pillow==12.3.0
+psutil==7.2.2
+pycaw==20251023
+pypiwin32==223
+pyserial==3.5
+pywin32==311
+screen_brightness_control==0.27.2
+WMI==1.5.1
