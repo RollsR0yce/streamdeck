@@ -30,8 +30,7 @@ echo Retrying with the Windows certificate store...
 :installed
 echo ok> "%VENV%\ready.txt"
 echo Creating a "Stream Deck Controller" shortcut on your desktop...
-set "ROOT=%~dp0"
-powershell -NoProfile -Command "$q=[string][char]34; $d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Stream Deck Controller.lnk')); $s.TargetPath=$env:ROOT+'.venv\Scripts\pythonw.exe'; $s.Arguments=$q+$env:ROOT+'app\main.py'+$q; $s.WorkingDirectory=$env:ROOT+'app'; $s.IconLocation=$env:ROOT+'app\icon.ico'; $s.Save()"
+"%PY%" "%~dp0app\make_shortcut.py"
 
 :run
 start "" "%VENV%\Scripts\pythonw.exe" "%~dp0app\main.py"

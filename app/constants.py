@@ -13,7 +13,7 @@ Importuojama visų kitų modulių.
 # release'ai, tad tai saugu. Viešiems release'ams autentifikacija nereikalinga,
 # todėl tokeno programoje sąmoningai NĖRA – jis būtų matomas kiekvienam,
 # ištraukus jį iš sukompiliuoto .exe.
-APP_VERSION = "2.0.9"
+APP_VERSION = "2.0.10"
 GH_OWNER    = "RollsR0yce"
 GH_REPO     = "streamdeck"
 GH_API      = f"https://api.github.com/repos/{GH_OWNER}/{GH_REPO}/releases/latest"

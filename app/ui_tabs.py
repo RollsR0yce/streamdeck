@@ -9,7 +9,6 @@ Visi tekstai naudoja app.T[] – pilnas 3 kalbų palaikymas.
 
 import math
 import os
-import subprocess
 import customtkinter as ctk
 
 from constants import (
@@ -360,7 +359,7 @@ def build_settings_tab(app) -> None:
     def open_folder():
         path = get_data_dir()
         os.makedirs(path, exist_ok=True)
-        subprocess.Popen(f'explorer "{path}"')
+        os.startfile(path)
 
     ctk.CTkButton(
         folder_inner, text=app.T["data_folder_open"],

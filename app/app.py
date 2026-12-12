@@ -28,6 +28,7 @@ import serial
 import serial.tools.list_ports
 
 import keysend
+from tray import TrayIcon
 
 logger = logging.getLogger(__name__)
 
@@ -58,17 +59,19 @@ from ui_tabs import (
 )
 
 
-# ── Win32 tray struktūra ──────────────────────────────────────────────────
-class NOTIFYICONDATA(ctypes.Structure):
-    _fields_ = [
-        ("cbSize",           ctypes.c_ulong),
-        ("hWnd",             ctypes.c_void_p),
-        ("uID",              ctypes.c_uint),
-        ("uFlags",           ctypes.c_uint),
-        ("uCallbackMessage", ctypes.c_uint),
-        ("hIcon",            ctypes.c_void_p),
-        ("szTip",            ctypes.c_wchar * 128),
-    ]
+_CURRENT = None
+
+
+def _set_current(app) -> None:
+    global _CURRENT
+    _CURRENT = app
+
+
+def show_current() -> None:
+    """Parodo veikiančios programos langą (kviečia main.py, kai paleidžiama antra kopija)."""
+    app = _CURRENT
+    if app is not None:
+        app._call_later(app._show_window)
 
 
 def shell_open(path: str) -> None:
@@ -150,6 +153,16 @@ class PultoApp(ctk.CTk):
         # ── UI statymas ───────────────────────────────────────────
         self._build_sidebar()
         self._build_main()
+
+        # Tray ikona – viena visam programos gyvavimo laikui
+        _set_current(self)
+        self.tray = TrayIcon(
+            tooltip=self.T["title"], icon_path=ico_path,
+            open_label=self.T["open"], exit_label=self.T["exit"],
+            on_show=lambda: self._call_later(self._show_window),
+            on_exit=lambda: self._call_later(self._full_exit),
+        )
+        self.tray.start()
 
         # Minimized paleidimas (--minimized iš registry)
         if "--minimized" in sys.argv:
@@ -402,6 +415,7 @@ class PultoApp(ctk.CTk):
         self.audio_worker.stop()
         if self.ser and self.ser.is_open:
             self.ser.close()
+        self._stop_tray()
         self.destroy()
         PultoApp().mainloop()
 
@@ -692,8 +706,8 @@ class PultoApp(ctk.CTk):
             "media_next":       lambda: keysend.send_combo("next track"),
             "media_prev":       lambda: keysend.send_combo("previous track"),
             "media_mute":       lambda: keysend.send_combo("volume mute"),
-            "shutdown":         lambda: os.system("shutdown /s /t 0"),
-            "restart":          lambda: os.system("shutdown /r /t 0"),
+            "shutdown":         lambda: ctypes.windll.shell32.ShellExecuteW(None, "open", "shutdown.exe", "/s /t 0", None, 0),
+            "restart":          lambda: ctypes.windll.shell32.ShellExecuteW(None, "open", "shutdown.exe", "/r /t 0", None, 0),
             "sleep":            lambda: ctypes.windll.powrprof.SetSuspendState(0, 1, 0),
             "lock":             lambda: ctypes.windll.user32.LockWorkStation(),
             "screenshot":       lambda: keysend.send_combo("printscreen"),
@@ -1012,88 +1026,39 @@ class PultoApp(ctk.CTk):
 
     def _minimize_to_tray(self) -> None:
         self.withdraw()
-        threading.Thread(target=self._tray_thread, daemon=True).start()
+
+    def _call_later(self, fn) -> None:
+        try:
+            self.after(0, fn)
+        except Exception:
+            pass
+
+    def _show_window(self) -> None:
+        def drop_topmost():
+            try:
+                self.attributes("-topmost", False)
+            except Exception:
+                pass
+
+        try:
+            self.deiconify()
+            self.state("normal")
+            self.lift()
+            self.attributes("-topmost", True)
+            self.after(200, drop_topmost)
+            self.focus_force()
+        except Exception:
+            logger.exception("Could not show the window")
+
+    def _stop_tray(self) -> None:
+        tray = getattr(self, "tray", None)
+        if tray is not None:
+            tray.stop()
 
     def _full_exit(self) -> None:
         self.running = False
+        self._stop_tray()
         self.audio_worker.stop()
         if self.ser and self.ser.is_open:
             self.ser.close()
         self.destroy()
-
-    def _tray_thread(self) -> None:
-        user32  = ctypes.windll.user32
-        shell32 = ctypes.windll.shell32
-
-        WNDPROC = ctypes.WINFUNCTYPE(
-            ctypes.c_long, ctypes.c_void_p,
-            ctypes.c_uint, ctypes.c_uint, ctypes.c_long
-        )
-
-        def wnd_proc(hwnd, msg, wparam, lparam):
-            if msg == WM_APP + 1 and lparam in (WM_RBUTTONUP, WM_LBUTTONDBLCLK):
-                self._tray_menu(hwnd)
-            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
-
-        wnd_proc_cb = WNDPROC(wnd_proc)
-
-        class WNDCLASS(ctypes.Structure):
-            _fields_ = [
-                ("style",         ctypes.c_uint),
-                ("lpfnWndProc",   ctypes.c_void_p),
-                ("cbClsExtra",    ctypes.c_int),
-                ("cbWndExtra",    ctypes.c_int),
-                ("hInstance",     ctypes.c_void_p),
-                ("hIcon",         ctypes.c_void_p),
-                ("hCursor",       ctypes.c_void_p),
-                ("hbrBackground", ctypes.c_void_p),
-                ("lpszMenuName",  ctypes.c_wchar_p),
-                ("lpszClassName", ctypes.c_wchar_p),
-            ]
-
-        wc = WNDCLASS()
-        wc.lpfnWndProc   = ctypes.cast(wnd_proc_cb, ctypes.c_void_p)
-        wc.hInstance     = ctypes.windll.kernel32.GetModuleHandleW(None)
-        wc.lpszClassName = "PRO_CTRL_TRAY"
-        user32.RegisterClassW(ctypes.byref(wc))
-
-        hwnd  = user32.CreateWindowExW(0, "PRO_CTRL_TRAY", "Stream Deck",
-                                        0, 0, 0, 0, 0, None, None, wc.hInstance, None)
-        hicon = user32.LoadIconW(None, ctypes.c_wchar_p(IDI_APPLICATION))
-
-        nid = NOTIFYICONDATA()
-        nid.cbSize           = ctypes.sizeof(NOTIFYICONDATA)
-        nid.hWnd             = hwnd
-        nid.uID              = 1
-        nid.uFlags           = NIF_ICON | NIF_MESSAGE | NIF_TIP
-        nid.uCallbackMessage = WM_APP + 1
-        nid.hIcon            = hicon
-        nid.szTip            = "Stream Deck"
-        shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
-
-        MSG = ctypes.wintypes.MSG
-        msg = MSG()
-        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0):
-            user32.TranslateMessage(ctypes.byref(msg))
-            user32.DispatchMessageW(ctypes.byref(msg))
-
-        shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
-
-    def _tray_menu(self, hwnd) -> None:
-        user32 = ctypes.windll.user32
-        pt     = ctypes.wintypes.POINT()
-        user32.GetCursorPos(ctypes.byref(pt))
-        hmenu = user32.CreatePopupMenu()
-        user32.AppendMenuW(hmenu, MF_STRING, 1, self.T["open"])
-        user32.AppendMenuW(hmenu, MF_STRING, 2, self.T["exit"])
-        user32.SetForegroundWindow(hwnd)
-        cmd = user32.TrackPopupMenu(
-            hmenu, TPM_RETURNCMD | TPM_NONOTIFY,
-            pt.x, pt.y, 0, hwnd, None
-        )
-        user32.DestroyMenu(hmenu)
-        if cmd == 1:
-            self.after(0, self.deiconify)
-            self.after(0, self.lift)
-        elif cmd == 2:
-            self.after(0, self._full_exit)

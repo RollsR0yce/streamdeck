@@ -7,6 +7,7 @@ Paleidimo taškas. Paleisti: python main.py
 
 import logging
 import os
+import sys
 from logging.handlers import RotatingFileHandler
 
 from storage import DATA_DIR
@@ -35,7 +36,16 @@ def _setup_logging() -> None:
 
 _setup_logging()
 
-from app import PultoApp
+import instance
+
+# Antra kopija nieko neatidaro: parodo jau veikiančią ir baigia darbą.
+# Paleidžiant su Windows (--minimized) langas rodomas nebus.
+if not instance.acquire(signal="--minimized" not in sys.argv):
+    sys.exit(0)
+
+from app import PultoApp, show_current
+
+instance.listen(show_current)
 
 if __name__ == "__main__":
     app = PultoApp()
